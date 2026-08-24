@@ -1,0 +1,297 @@
+\documentclass[11pt,a4paper,spanish]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{babel}
+\addto\captionsspanish{\def\tablename{Tabla}}
+\addto\captionsspanish{\def\contentsname{Índice}}
+\usepackage[left=2.2cm,right=2.2cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{libertine}
+\usepackage[varbb]{newtxmath}
+\usepackage{microtype}
+\usepackage[table]{xcolor}
+\definecolor{hacolor}{HTML}{1976D2}
+\definecolor{stackcolor}{HTML}{388E3C}
+\definecolor{mqttcolor}{HTML}{E65100}
+\definecolor{nrcolor}{HTML}{7B1FA2}
+\definecolor{devcolor}{HTML}{C62828}
+\usepackage{listings}
+\lstset{
+  language=JavaScript,
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  showstringspaces=false,
+  frame=single,
+  rulecolor=\color{gray!40},
+  frameround=tttt,
+  backgroundcolor=\color{gray!5},
+  xleftmargin=6mm, xrightmargin=6mm
+}
+\usepackage{booktabs}
+\usepackage{colortbl}
+\usepackage{tabularx}
+\usepackage[colorlinks=true,linkcolor=hacolor,urlcolor=mqttcolor,citecolor=hacolor]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc,shadows}
+\tikzset{
+  box/.style={draw,rounded corners=3pt,line width=0.8pt,minimum width=28mm,minimum height=10mm,align=center,font=\small\bfseries,inner sep=3pt},
+  container/.style={draw,dashed,rounded corners=6pt,line width=0.6pt,inner sep=8pt},
+  arrow/.style={-{Stealth[length=2mm]},line width=0.7pt,shorten >=1.5pt,shorten <=1.5pt}
+}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textsf{Domotica - ihost.local}}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\title{\vspace{-1.2em}\Huge\bfseries Configuracion de Domotica\\
+  \Large ihost.local -- Stack HA + Node-RED + MQTT}
+\author{\small\textnormal{\textcolor{hacolor}{Home Assistant}}\hspace{0.3em}\textbullet\hspace{0.3em}%
+  \textnormal{\textcolor{stackcolor}{Node-RED 5.0.4}}\hspace{0.3em}\textbullet\hspace{0.3em}%
+  \textnormal{\textcolor{mqttcolor}{Mosquitto}}}
+\date{\small Agosto 2026}
+
+\begin{document}
+\maketitle\thispagestyle{fancy}
+
+\section{Resumen del Sistema}
+Este documento describe la configuracion de domotica desplegada en el host
+\texttt{ihost.local}. El nucleo es \textbf{Home Assistant} (HA) con integracion
+de dispositivos Hue, Philips, Google Home, Alexa, Tuya, Aqara, Ewelina, Tapo,
+Cecotec, SmartThings, Samsung, Proscenis, Wiz y Airgostar, complementado con
+\textbf{Node-RED} para flujos de automatizacion avanzada y \textbf{Homebridge}
+para puente con ecosistema Apple HomeKit.
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Componente} & \textbf{Version / Nota} \\
+\midrule
+Home Assistant       & Instancia principal HA (OTA / contenedor Docker) \\
+Node-RED            & 5.0.4 -- automatizaciones y transformaciones \\
+Mosquitto           & Broker MQTT local \\
+Homebridge          & Puente hacia HomeKit / Apple TV \\
+LM Studio           & Opcional -- LLM local \\
+CUBE (dispositivo)  & Topics: \texttt{cube/device/*}, \texttt{cube/sensors/*}, \\
+  & \texttt{cube/control/*}, \texttt{cube/devices/*}, shadows \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Diagrama del Stack -- ihost.local}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=10mm and 8mm]
+
+\node[container, label={[font=\small\bfseries]Docker -- ihost.local}] (dockercont) at (0,0) {};
+
+\node[box=hacolor, below=of dockercont.north west, xshift=24mm, yshift=-5mm] (ha) {Home Assistant};
+\node[box=nrcolor, below=of ha.south east, xshift=8mm] (nr) {Node-RED\\5.0.4};
+\node[box=mqttcolor, right=of nr, xshift=-6mm] (mqtt) {Mosquitto\\MQTT Broker};
+\node[box=green!60!black, below=of nr, yshift=-3mm] (hb) {Homebridge};
+\node[box=cyan!70!black, below=of hb, yshift=-3mm] (lm) {LM Studio\\(opcional)};
+
+\node[box=devcolor, below=of hb.south west, xshift=40mm, yshift=-14mm, minimum width=32mm] (hue) {Hue / Philips};
+\node[box=devcolor, below=of hue.south east, xshift=4mm, yshift=2mm, minimum width=32mm] (tuya) {Tuya / Aqara};
+\node[box=devcolor, below=of tuya.south east, xshift=4mm, yshift=2mm, minimum width=32mm] (samsung) {SmartThings / Samsung};
+
+\node[box=devcolor, below=of ha.south west, xshift=-2mm, yshift=-10mm, minimum width=30mm] (alexa) {Alexa};
+\node[box=devcolor, below=of alexa.south east, xshift=4mm, yshift=2mm, minimum width=30mm] (google) {Google Home};
+\node[box=devcolor, below=of google.south east, xshift=4mm, yshift=2mm, minimum width=30mm] (others) {Tapo, Cecotec,\\Ewelina, Wiz, Airgostar};
+
+\draw[arrow, hacolor] (ha) -- (nr);
+\draw[arrow, hacolor!70] (ha) -- (mqtt);
+\draw[arrow, nrcolor!70] (nr) -- (mqtt);
+\draw[arrow, green!60!black!70] (ha) -- (hb);
+\draw[arrow, cyan!70!black!50, dashed] (ha) -- (lm);
+
+\draw[arrow, devcolor!70] (ha) -- (hue);
+\draw[arrow, devcolor!70] (ha) -- (tuya);
+\draw[arrow, devcolor!70] (ha) -- (samsung);
+\draw[arrow, devcolor!70] (ha) -- (alexa);
+\draw[arrow, devcolor!70] (ha) -- (google);
+\draw[arrow, devcolor!70] (ha) -- (others);
+
+\node[font=\tiny\itshape, mqttcolor!80, below=of mqtt.south, yshift=1mm]
+  {topics: \texttt{cube/device/*}, \texttt{cube/sensors/*}};
+\node[font=\tiny\itshape, mqttcolor!80, below=of mqtt.south, yshift=-2mm]
+  {\texttt{cube/control/*}, \texttt{cube/devices/*}, shadows};
+
+\end{tikzpicture}
+\caption{Stack de domotica en \texttt{ihost.local}: contenedores Docker,
+  servicios interconectados y dispositivos gestionados por Home Assistant.}
+\label{fig:stack}
+\end{figure}
+
+\section{Dispositivos e Integraciones}
+
+\subsection{Dispositivos registrados en Home Assistant}
+\begin{table}[htbp]
+\centering
+\caption{Dispostivos conectados via integraciones de HA.}
+\label{tab:dispositivos}
+\small
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+\textbf{Marca / Ecosistema} & \textbf{Tipo de dispositivos} & \textbf{Integracion HA} \\
+\midrule
+Hue / Philips               & Lamparas, switches, sensores de presencia & \texttt{hue} (Bridge LAN) \\
+Tuya                        & Tostadoras, enchufes, bombillas          & \texttt{tuya} / Cloud       \\
+Aqara                       & Sensores de movimiento, apertura, temperatura & \texttt{aqara} (Hub Zigbee) \\
+SmartThings / Samsung       & Sensores, hubs, dispositivos miscelaneos  & \texttt{smartthings} (API Cloud) \\
+Tapo                        & Camaras, enchufes inteligentes           & \texttt{tapo} (local si disponible) \\
+Cecotec                     & Termostatos / climatizacion              & Integracion nativa o MQTT \\
+Ewelina                     & Dispositivos miscelaneos                 & Segun protocolo (Wi-Fi / Zigbee) \\
+Wiz                         & Lamparas inteligentes                     & \texttt{wiz} (UDP local) \\
+Airgostar                   & Dispositivos miscelaneos                 & Integracion por red / cloud \\
+Google Home                 & Altavoces, hubs Eco / Nest               & \texttt{ge} / Google Cast \\
+Alexa                        & Eco y dispositivos asociados            & \texttt{alexa} (Cloud discovery) \\
+Proscenis                   & Dispositivos especificos               & Configuracion segun fabricante \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Homebridge -- HomeKit}
+\begin{table}[htbp]
+\centering
+\caption{Dispostivos expuestos via Homebridge al ecosistema Apple.}
+\label{tab:homebridge}
+\small
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+\textbf{Origen} & \textbf{Rol en HomeKit} & \textbf{Acceso} \\
+\midrule
+Hue / Philips       & Luces, interruptores       & Apple TV / HomePod \\
+Aqara              & Sensores de estado         & Home app iOS \\
+Tapo               & Camaras (si soportado)     & Apple TV como hub \\
+Dispositivos genericos & Accesorios configurados & HomeKit Bridge \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Topics MQTT}
+
+El sistema utiliza \textbf{Mosquitto} como broker local. Los topics del CUBE
+y las sombras se publican bajo el prefijo \texttt{cube/} y tambien se gestionan
+sombras (\texttt{shadows}) para persistencia de estado.
+
+\subsection{Topics del CUBE}
+
+\begin{table}[htbp]
+\centering
+\caption{Tree de topics MQTT del CUBE.}
+\label{tab:mqtt-topics}
+\small
+\begin{tabularx}{\linewidth}{@{}lXlX@{}}
+\toprule
+\textbf{Arbol} & \textbf{Descripcion} & \textbf{Indicador} & \textbf{Accion tipica} \\
+\midrule
+\texttt{cube/device/\textless id\textgreater}       & Metadatos del dispositivo     & L           & Lectura configuracion \\
+\texttt{cube/sensors/\textless id\textgreater}     & Lecturas de sensores          & L / L+L     & Suscripcion actualizaciones \\
+\texttt{cube/control/\textless id\textgreater}     & Comandos de control           & L          & Publicacion para actuar \\
+\texttt{cube/devices/\textless id\textgreater}     & Estado de dispositivos        & L / L+L    & Verificacion estado \\
+\texttt{shadows/\textless id\textgreater}          & Sombras de estado persistentes & L / L+L   & Sincronizacion offline \\
+\bottomrule
+\end{tabularx}
+
+\vspace{0.5em}
+\textit{Indicador:} L = solo lectura (publicado por el dispositivo), L+L = lectura y escritura (escribir para actuar, leer para ver estado).
+\end{table}
+
+\subsection{Ejemplo de carga util}
+
+El siguiente bloque muestra un ejemplo indicativo del formato de mensajes.
+En JSON real se usan comillas dobles; aqui se emplean comillas simples por
+convención del documento.
+
+\begin{verbatim}
+# mensaje publicado en cube/sensors/cuarto1/temperature
+{
+  'device_id': 'cuarto1',
+  'sensor': 'temperature',
+  'value': 22.5,
+  'unit': 'degC',
+  'ts': '2026-08-23T15:42:00Z'
+}
+
+# estado shadow: shadows/cuarto1
+{
+  'state': {
+    'reported': {
+      'light': 'on',
+      'temperature': 22.5
+    },
+    'desired': {
+      'light': 'off',
+      'temperature': 21.0
+    }
+  }
+}
+\end{verbatim}
+
+\subsection{Node-RED -- Flujos de automatizacion}
+
+\begin{table}[htbp]
+\centering
+\caption{Alcance de los flujos en Node-RED 5.0.4.}
+\label{tab:nodered}
+\small
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+\textbf{Funcion} & \textbf{Mecanismo} & \textbf{Entrada / Salida} \\
+\midrule
+Transformacion de datos     & Cambiar msg, funciones JS        & MQTT -> HA / MQTT \\
+Reglas de automatizacion    & Flows con triggers y delays     & Sensores -> Actuadores \\
+Expone endpoints HTTP       & \texttt{http in / out} nodes   & API externa / webhook \\
+Visualizacion              & Dashboard nodes (opcional)      & UI local \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Notas y Configuracion Pendiente}
+
+\subsection{Ajustes del CUBE}
+
+La configuracion del CUBE aun contiene ajustes pendientes:
+\begin{itemize}
+  \item \textbf{Language} -> Espanol
+  \item \textbf{Longitude} geografica del dispositivo (para calculos de sol/noches)
+  \item \textbf{Wi-Fi} -- conexion final del CUBE a la red (ssid / clave)
+  \item Verificacion de disponibilidad del topic MQTT desde HA
+\end{itemize}
+
+\subsection{Pruebas pendientes}
+
+\begin{itemize}
+  \item Confirmar que Mosquitto recibe/reenvia los topics \texttt{cube/*}.
+  \item Validar la sincronizacion entre sombras (\texttt{shadows/*}) y estado real de dispositivos.
+  \item Probar flujos de Node-RED que dependan de nuevos sensores CUBE.
+  \item Confirmar Homebridge expone correctamente los dispositivos Hue, Aqara y Tapo al ecosistema Apple.
+\end{itemize}
+
+\subsection{Token Home Assistant}
+
+\textbf{No se incluye el token HA en este documento.} El token JWT de HA se
+almacena manualmente en el archivo \texttt{.env} del usuario, fuera del alcance
+del asistente. Cualquier script o automatizacion que requiera autenticacion debe
+leerlo desde ese archivo local.
+
+\appendix
+
+\section{Referencia rapida -- comandos mosquitto}
+
+\begin{verbatim}
+# Suscribirse a todos los topics del CUBE
+mosquitto_sub -h ihost.local -t 'cube/#' -v
+
+# Suscribirse a sensores de temperatura
+mosquitto_sub -h ihost.local -t 'cube/sensors/+/temperature' -v
+
+# Publicar un comando de control
+mosquitto_pub -h ihost.local -t 'cube/control/livingroom/light' -m 'turn_off'
+
+# Ver estado de la sombra
+mosquitto_sub -h ihost.local -t 'shadows/cuarto1' -v
+\end{verbatim}
+
+\end{document}
